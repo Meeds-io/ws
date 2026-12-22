@@ -17,8 +17,6 @@
 package org.exoplatform.services.rest.ext.provider;
 
 import org.exoplatform.common.util.HierarchicalProperty;
-import org.exoplatform.services.log.ExoLogger;
-import org.exoplatform.services.log.Log;
 import org.exoplatform.services.rest.impl.provider.SafeXmlFactories;
 import org.exoplatform.services.rest.provider.EntityProvider;
 import org.w3c.dom.Document;
@@ -34,7 +32,6 @@ import java.util.LinkedList;
 import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.MultivaluedMap;
-import javax.ws.rs.core.Response;
 import javax.ws.rs.ext.Provider;
 import javax.xml.namespace.QName;
 import javax.xml.stream.EventFilter;
@@ -61,11 +58,6 @@ import javax.xml.transform.stream.StreamResult;
 @Provider
 public class HierarchicalPropertyEntityProvider implements EntityProvider<HierarchicalProperty>
 {
-
-   /**
-    * Logger.
-    */
-   private static final Log LOG = ExoLogger.getLogger("exo.ws.rest.ext.HierarchicalPropertyEntityProvider");
 
    /**
     * {@inheritDoc}
@@ -141,7 +133,7 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
          // The JDK's filtered reader ends the loop on a parse error before the end of the document
          if (!endDocument)
          {
-            throw badRequest(null);
+            throw SafeXmlFactories.badRequest(null);
          }
          return rootProperty;
       }
@@ -151,26 +143,18 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
       }
       catch (XMLStreamException e)
       {
-         throw badRequest(e);
+         throw SafeXmlFactories.badRequest(e);
       }
       catch (RuntimeException re)
       {
          // Woodstox's filtered reader wraps a parse error, such as a refused external entity
          if (re.getCause() instanceof XMLStreamException)
          {
-            throw badRequest(re.getCause());
+            throw SafeXmlFactories.badRequest(re.getCause());
          }
          throw re;
       }
    }
-
-   private static WebApplicationException badRequest(Throwable cause)
-   {
-      if (LOG.isDebugEnabled())
-         LOG.debug("The request body is not a readable XML document", cause);
-      return new WebApplicationException(cause, Response.Status.BAD_REQUEST);
-   }
-
    /**
     * {@inheritDoc}
     */

@@ -16,8 +16,6 @@
  */
 package org.exoplatform.services.rest.impl.provider;
 
-import org.exoplatform.services.log.ExoLogger;
-import org.exoplatform.services.log.Log;
 import org.exoplatform.services.rest.provider.EntityProvider;
 
 import java.io.IOException;
@@ -30,11 +28,9 @@ import java.lang.reflect.Type;
 
 import javax.ws.rs.Consumes;
 import javax.ws.rs.Produces;
-import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.MultivaluedMap;
-import javax.ws.rs.core.Response;
 import javax.ws.rs.ext.ContextResolver;
 import javax.ws.rs.ext.Provider;
 import javax.ws.rs.ext.Providers;
@@ -47,7 +43,6 @@ import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.parsers.SAXParserFactory;
 
 import org.xml.sax.SAXException;
-import org.xml.sax.SAXParseException;
 
 /**
  * @author <a href="mailto:andrew00x@gmail.com">Andrey Parfonov</a>
@@ -58,11 +53,6 @@ import org.xml.sax.SAXParseException;
 @Produces({MediaType.APPLICATION_XML, MediaType.TEXT_XML, MediaType.APPLICATION_XHTML_XML})
 public class JAXBElementEntityProvider implements EntityProvider<JAXBElement<?>>
 {
-
-   /**
-    * Logger.
-    */
-   private static final Log LOG = ExoLogger.getLogger("exo.ws.rest.core.JAXBElementEntityProvider");
 
    private static final SAXParserFactory SPF = newSAXParserFactory();
 
@@ -106,23 +96,14 @@ public class JAXBElementEntityProvider implements EntityProvider<JAXBElement<?>>
       {
          throw new IOException("Can't read from input stream " + e, e);
       }
+      catch (UnmarshalException e)
+      {
+         throw SafeXmlFactories.badRequest(e);
+      }
       catch (JAXBException pae)
       {
          Throwable cause = pae.getCause();
-         if (cause instanceof SAXParseException)
-         {
-            throw badRequest(cause);
-         }
-         else if (cause instanceof UnmarshalException)
-         {
-            // if can't read from stream (e.g. steam is empty)
-            if (LOG.isDebugEnabled())
-            {
-               LOG.debug(cause.getLocalizedMessage(), cause);
-            }
-            return null;
-         }
-         else if (cause instanceof JAXBException)
+         if (cause instanceof JAXBException)
          {
             throw new IOException("Can't read from input stream " + cause, cause);
          }
@@ -195,16 +176,6 @@ public class JAXBElementEntityProvider implements EntityProvider<JAXBElement<?>>
          throw new RuntimeException("Not found any JAXBContextResolver for media type " + mediaType);
       JAXBContextResolver jaxbres = resolver.getContext(type);
       return jaxbres.getJAXBContext(type);
-   }
-
-
-   private static WebApplicationException badRequest(Throwable cause)
-   {
-      if (LOG.isDebugEnabled())
-      {
-         LOG.debug("The request body is not a readable XML document", cause);
-      }
-      return new WebApplicationException(cause, Response.Status.BAD_REQUEST);
    }
 
    private static SAXParserFactory newSAXParserFactory()

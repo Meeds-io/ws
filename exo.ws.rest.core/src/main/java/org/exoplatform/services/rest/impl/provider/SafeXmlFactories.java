@@ -18,6 +18,9 @@ package org.exoplatform.services.rest.impl.provider;
 
 import java.io.InputStream;
 
+import javax.ws.rs.WebApplicationException;
+import javax.ws.rs.core.MediaType;
+import javax.ws.rs.core.Response;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
@@ -27,6 +30,8 @@ import javax.xml.stream.XMLResolver;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.transform.sax.SAXSource;
 
+import org.exoplatform.services.log.ExoLogger;
+import org.exoplatform.services.log.Log;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 
@@ -54,6 +59,13 @@ import org.xml.sax.SAXException;
  */
 public final class SafeXmlFactories
 {
+
+   /**
+    * The text of the response to a request body that cannot be read.
+    */
+   public static final String UNREADABLE_BODY = "The request body is not a readable XML document";
+
+   private static final Log LOG = ExoLogger.getLogger("exo.ws.rest.core.SafeXmlFactories");
 
    /**
     * Resolver that refuses every external DTD and external entity.
@@ -141,5 +153,22 @@ public final class SafeXmlFactories
       throws ParserConfigurationException, SAXException
    {
       return new SAXSource(factory.newSAXParser().getXMLReader(), new InputSource(body));
+   }
+
+   /**
+    * @param cause why the request body cannot be read, logged at debug level
+    *          only
+    * @return a 400 whose text is {@link #UNREADABLE_BODY}, whatever the cause
+    */
+   public static WebApplicationException badRequest(Throwable cause)
+   {
+      if (LOG.isDebugEnabled())
+      {
+         LOG.debug(UNREADABLE_BODY, cause);
+      }
+      return new WebApplicationException(cause, Response.status(Response.Status.BAD_REQUEST)
+         .entity(UNREADABLE_BODY)
+         .type(MediaType.TEXT_PLAIN)
+         .build());
    }
 }

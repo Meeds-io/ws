@@ -28,10 +28,8 @@ import java.security.PrivilegedExceptionAction;
 import javax.security.sasl.SaslException;
 import javax.ws.rs.Consumes;
 import javax.ws.rs.Produces;
-import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.MultivaluedMap;
-import javax.ws.rs.core.Response;
 import javax.ws.rs.ext.Provider;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
@@ -46,8 +44,6 @@ import org.w3c.dom.Document;
 import org.xml.sax.SAXException;
 import org.xml.sax.SAXParseException;
 
-import org.exoplatform.services.log.ExoLogger;
-import org.exoplatform.services.log.Log;
 import org.exoplatform.services.rest.provider.EntityProvider;
 
 /**
@@ -59,11 +55,6 @@ import org.exoplatform.services.rest.provider.EntityProvider;
 @Produces({MediaType.APPLICATION_XML, MediaType.TEXT_XML, MediaType.APPLICATION_XHTML_XML})
 public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
 {
-
-   /**
-    * Logger.
-    */
-   private static final Log LOG = ExoLogger.getLogger("exo.ws.rest.core.DOMSourceEntityProvider");
 
    private static final DocumentBuilderFactory DBF = newDocumentBuilderFactory();
 
@@ -103,14 +94,14 @@ public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
       }
       catch (SAXParseException e)
       {
-         throw badRequest(e);
+         throw SafeXmlFactories.badRequest(e);
       }
       catch (SAXException pae)
       {
          Throwable cause = pae.getCause();
          if (cause instanceof SAXParseException)
          {
-            throw badRequest(cause);
+            throw SafeXmlFactories.badRequest(cause);
          }
          else if (cause instanceof SAXException)
          {
@@ -134,16 +125,6 @@ public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
          }
       }
    }
-
-   private static WebApplicationException badRequest(Throwable cause)
-   {
-      if (LOG.isDebugEnabled())
-      {
-         LOG.debug("The request body is not a readable XML document", cause);
-      }
-      return new WebApplicationException(cause, Response.Status.BAD_REQUEST);
-   }
-
    private static DocumentBuilderFactory newDocumentBuilderFactory()
    {
       try

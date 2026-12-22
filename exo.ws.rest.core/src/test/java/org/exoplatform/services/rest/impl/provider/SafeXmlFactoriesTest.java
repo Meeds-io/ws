@@ -232,6 +232,16 @@ public class SafeXmlFactoriesTest extends TestCase
       assertBadRequest(() -> readObject("<item><value>v</item>"));
    }
 
+   public void testJaxbObjectEntityProviderAnswersBadRequestToBytesInvalidInTheEncoding() throws Exception
+   {
+      assertBadRequest(() -> readObject(invalidBytes()));
+   }
+
+   public void testJaxbObjectEntityProviderAnswersBadRequestToAnUnexpectedRoot() throws Exception
+   {
+      assertBadRequest(() -> readObject("<other><value>v</value></other>"));
+   }
+
    public void testJaxbObjectEntityProviderReadsAnEmptyBodyAsNull() throws Exception
    {
       assertNull(readObject(""));
@@ -253,6 +263,11 @@ public class SafeXmlFactoriesTest extends TestCase
       assertBadRequest(() -> readElement("<item><value>v</item>"));
    }
 
+   public void testJaxbElementEntityProviderAnswersBadRequestToBytesInvalidInTheEncoding() throws Exception
+   {
+      assertBadRequest(() -> readElement(invalidBytes()));
+   }
+
    public void testJaxbElementEntityProviderReadsAnEmptyBodyAsNull() throws Exception
    {
       assertNull(readElement(""));
@@ -265,6 +280,14 @@ public class SafeXmlFactoriesTest extends TestCase
       assertTrue(factory.getFeature("http://apache.org/xml/features/disallow-doctype-decl"));
       assertTrue(factory.getFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING));
       assertFalse(factory.isXIncludeAware());
+   }
+
+   public void testBadRequestCarriesAFixedText()
+   {
+      WebApplicationException e = SafeXmlFactories.badRequest(new SAXParseException("parser detail", null));
+      assertEquals(400, e.getResponse().getStatus());
+      assertEquals(SafeXmlFactories.UNREADABLE_BODY, e.getResponse().getEntity());
+      assertEquals(MediaType.TEXT_PLAIN, String.valueOf(e.getResponse().getMetadata().getFirst("Content-Type")));
    }
 
    public void testStaxFactorySettings() throws Exception
@@ -367,6 +390,18 @@ public class SafeXmlFactoriesTest extends TestCase
       Object run() throws Exception;
    }
 
+   private static byte[] invalidBytes()
+   {
+      byte[] head = "<item><value>".getBytes(StandardCharsets.UTF_8);
+      byte[] tail = "</value></item>".getBytes(StandardCharsets.UTF_8);
+      byte[] body = new byte[head.length + 2 + tail.length];
+      System.arraycopy(head, 0, body, 0, head.length);
+      body[head.length] = (byte)0xC3;
+      body[head.length + 1] = (byte)0x28;
+      System.arraycopy(tail, 0, body, head.length + 2, tail.length);
+      return body;
+   }
+
    private String entityBody()
    {
       return "<?xml version=\"1.0\"?><!DOCTYPE item [<!ENTITY e SYSTEM \"" + file.toURI()
@@ -387,6 +422,11 @@ public class SafeXmlFactoriesTest extends TestCase
 
    private static Object readObject(String xml) throws Exception
    {
+      return readObject(xml.getBytes(StandardCharsets.UTF_8));
+   }
+
+   private static Object readObject(byte[] xml) throws Exception
+   {
       JAXBObjectEntityProvider provider = new JAXBObjectEntityProvider()
       {
          @Override
@@ -397,10 +437,16 @@ public class SafeXmlFactoriesTest extends TestCase
       };
       @SuppressWarnings({"unchecked", "rawtypes"})
       Class<Object> type = (Class)Item.class;
-      return provider.readFrom(type, Item.class, null, MediaType.APPLICATION_XML_TYPE, null, stream(xml));
+      return provider.readFrom(type, Item.class, null, MediaType.APPLICATION_XML_TYPE, null,
+         new ByteArrayInputStream(xml));
    }
 
    private JAXBElement<?> readElement(String xml) throws Exception
+   {
+      return readElement(xml.getBytes(StandardCharsets.UTF_8));
+   }
+
+   private JAXBElement<?> readElement(byte[] xml) throws Exception
    {
       JAXBElementEntityProvider provider = new JAXBElementEntityProvider()
       {
@@ -413,6 +459,7 @@ public class SafeXmlFactoriesTest extends TestCase
       Type genericType = SafeXmlFactoriesTest.class.getDeclaredField("elementType").getGenericType();
       @SuppressWarnings({"unchecked", "rawtypes"})
       Class<JAXBElement<?>> type = (Class)JAXBElement.class;
-      return provider.readFrom(type, genericType, null, MediaType.APPLICATION_XML_TYPE, null, stream(xml));
+      return provider.readFrom(type, genericType, null, MediaType.APPLICATION_XML_TYPE, null,
+         new ByteArrayInputStream(xml));
    }
 }
