@@ -25,6 +25,7 @@ import org.w3c.dom.Document;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PushbackInputStream;
 import java.io.OutputStream;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
@@ -33,6 +34,7 @@ import java.util.LinkedList;
 import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.MultivaluedMap;
+import javax.ws.rs.core.Response;
 import javax.ws.rs.ext.Provider;
 import javax.xml.namespace.QName;
 import javax.xml.stream.EventFilter;
@@ -80,6 +82,14 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
       MediaType mediaType, MultivaluedMap<String, String> httpHeaders, InputStream entityStream) throws IOException,
       WebApplicationException
    {
+      PushbackInputStream body = new PushbackInputStream(entityStream);
+      int first = body.read();
+      if (first == -1)
+      {
+         return null;
+      }
+      body.unread(first);
+
       HierarchicalProperty rootProperty = null;
       LinkedList<HierarchicalProperty> curProperty = new LinkedList<HierarchicalProperty>();
       boolean endDocument = false;
@@ -87,7 +97,9 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
       try
       {
          XMLInputFactory factory = SafeXmlFactories.newXMLInputFactory();
-         XMLEventReader reader = factory.createXMLEventReader(entityStream);
+         // One CHARACTERS event per text node, an escaped character included
+         factory.setProperty(XMLInputFactory.IS_COALESCING, Boolean.TRUE);
+         XMLEventReader reader = factory.createXMLEventReader(body);
          XMLEventReader fReader = factory.createFilteredReader(reader, new EventFilter()
          {
 
@@ -127,7 +139,11 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
          }
 
          // The JDK's filtered reader ends the loop on a parse error before the end of the document
-         return endDocument ? rootProperty : null;
+         if (!endDocument)
+         {
+            throw badRequest(null);
+         }
+         return rootProperty;
       }
       catch (FactoryConfigurationError e)
       {
@@ -135,31 +151,24 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
       }
       catch (XMLStreamException e)
       {
-         if (LOG.isDebugEnabled())
-            LOG.debug("An XMLStreamException occurs", e);
-         return null;
+         throw badRequest(e);
       }
       catch (RuntimeException re)
       {
-         String reName = re.getClass().getName();
-         if (reName.equals("com.ctc.wstx.exc.WstxLazyException"))
+         // Woodstox's filtered reader wraps a parse error, such as a refused external entity
+         if (re.getCause() instanceof XMLStreamException)
          {
-            if (LOG.isDebugEnabled())
-               LOG.error(re.getMessage(), re);
-            return null;
+            throw badRequest(re.getCause());
          }
-         else if (re.getCause() instanceof XMLStreamException)
-         {
-            // Woodstox's filtered reader wraps a parse error, such as a refused external entity
-            if (LOG.isDebugEnabled())
-               LOG.debug("An XMLStreamException occurs", re.getCause());
-            return null;
-         }
-         else
-         {
-            throw re;
-         }
+         throw re;
       }
+   }
+
+   private static WebApplicationException badRequest(Throwable cause)
+   {
+      if (LOG.isDebugEnabled())
+         LOG.debug("The request body is not a readable XML document", cause);
+      return new WebApplicationException(cause, Response.Status.BAD_REQUEST);
    }
 
    /**

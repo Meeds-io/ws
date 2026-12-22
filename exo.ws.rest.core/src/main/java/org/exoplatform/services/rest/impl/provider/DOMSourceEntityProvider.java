@@ -19,6 +19,7 @@ package org.exoplatform.services.rest.impl.provider;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 import java.security.PrivilegedActionException;
@@ -27,8 +28,10 @@ import java.security.PrivilegedExceptionAction;
 import javax.security.sasl.SaslException;
 import javax.ws.rs.Consumes;
 import javax.ws.rs.Produces;
+import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.MultivaluedMap;
+import javax.ws.rs.core.Response;
 import javax.ws.rs.ext.Provider;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
@@ -62,14 +65,7 @@ public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
     */
    private static final Log LOG = ExoLogger.getLogger("exo.ws.rest.core.DOMSourceEntityProvider");
 
-   private static DocumentBuilderFactory   DBF;
-   static {
-       try {
-         DBF = SafeXmlFactories.newDocumentBuilderFactory();
-       } catch (ParserConfigurationException pExp) {
-         LOG.error("Error while getting DocumentBuilderFactory", pExp);
-       }
-   }
+   private static final DocumentBuilderFactory DBF = newDocumentBuilderFactory();
 
    private ThreadLocal<TransformerFactory> trf = new ThreadLocal<TransformerFactory>();
 
@@ -87,10 +83,17 @@ public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
    public DOMSource readFrom(Class<DOMSource> type, Type genericType, Annotation[] annotations, MediaType mediaType,
       MultivaluedMap<String, String> httpHeaders, final InputStream entityStream) throws IOException
    {
+      PushbackInputStream body = new PushbackInputStream(entityStream);
+      int first = body.read();
+      if (first == -1)
+      {
+         return null;
+      }
+      body.unread(first);
       try
       {
          // A DocumentBuilder is not thread-safe: one per request
-         Document d = DBF.newDocumentBuilder().parse(entityStream);
+         Document d = DBF.newDocumentBuilder().parse(body);
 
          return new DOMSource(d);
       }
@@ -98,17 +101,16 @@ public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
       {
          throw new IOException("Can't read from input stream " + e, e);
       }
+      catch (SAXParseException e)
+      {
+         throw badRequest(e);
+      }
       catch (SAXException pae)
       {
          Throwable cause = pae.getCause();
          if (cause instanceof SAXParseException)
          {
-            // if can't read from stream (e.g. steam is empty)
-            if (LOG.isDebugEnabled())
-            {
-               LOG.debug(cause.getLocalizedMessage(), cause);
-            }
-            return null;
+            throw badRequest(cause);
          }
          else if (cause instanceof SAXException)
          {
@@ -130,6 +132,27 @@ public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
          {
             throw new RuntimeException(cause);
          }
+      }
+   }
+
+   private static WebApplicationException badRequest(Throwable cause)
+   {
+      if (LOG.isDebugEnabled())
+      {
+         LOG.debug("The request body is not a readable XML document", cause);
+      }
+      return new WebApplicationException(cause, Response.Status.BAD_REQUEST);
+   }
+
+   private static DocumentBuilderFactory newDocumentBuilderFactory()
+   {
+      try
+      {
+         return SafeXmlFactories.newDocumentBuilderFactory();
+      }
+      catch (ParserConfigurationException e)
+      {
+         throw new IllegalStateException("The XML parser cannot refuse a DOCTYPE", e);
       }
    }
 

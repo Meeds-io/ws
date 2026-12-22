@@ -27,6 +27,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.MediaType;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.stream.XMLEventReader;
@@ -169,23 +170,56 @@ public class SafeXmlFactoriesTest extends TestCase
       assertEquals("v", document.getDocumentElement().getTextContent());
    }
 
-   public void testDomSourceEntityProviderReadsNoExternalEntity() throws Exception
+   public void testDomSourceEntityProviderAnswersBadRequestToADoctype() throws Exception
    {
       String xml = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY e SYSTEM \"" + file.toURI() + "\">]><r>&e;</r>";
-      DOMSource source;
       try
       {
-         source = new DOMSourceEntityProvider().readFrom(DOMSource.class, null, null, MediaType.APPLICATION_XML_TYPE,
-            null, stream(xml));
+         new DOMSourceEntityProvider().readFrom(DOMSource.class, null, null, MediaType.APPLICATION_XML_TYPE, null,
+            stream(xml));
+         fail("A document declaring a DOCTYPE must be refused");
       }
-      catch (RuntimeException e)
+      catch (WebApplicationException e)
       {
-         // a refused DOCTYPE leaves the provider's existing RuntimeException path, not a NullPointerException
-         assertEquals("The DOCTYPE must be refused: " + e, RuntimeException.class, e.getClass());
-         return;
+         assertEquals(400, e.getResponse().getStatus());
       }
-      assertTrue("The external entity must not be read",
-         source == null || !source.getNode().getTextContent().contains(FILE_CONTENT));
+   }
+
+   public void testDomSourceEntityProviderAnswersBadRequestToAMalformedBody() throws Exception
+   {
+      try
+      {
+         new DOMSourceEntityProvider().readFrom(DOMSource.class, null, null, MediaType.APPLICATION_XML_TYPE, null,
+            stream("<r><a></r>"));
+         fail("A malformed body must be refused");
+      }
+      catch (WebApplicationException e)
+      {
+         assertEquals(400, e.getResponse().getStatus());
+      }
+   }
+
+   public void testDomSourceEntityProviderReadsAnEmptyBodyAsNull() throws Exception
+   {
+      assertNull(new DOMSourceEntityProvider().readFrom(DOMSource.class, null, null, MediaType.APPLICATION_XML_TYPE,
+         null, stream("")));
+   }
+
+   public void testStaxFactorySettings() throws Exception
+   {
+      XMLInputFactory factory = jdkFactory();
+      assertSame(SafeXmlFactories.REFUSING_RESOLVER, factory.getXMLResolver());
+      assertEquals("", factory.getProperty(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD));
+   }
+
+   public void testDomFactorySettings() throws Exception
+   {
+      javax.xml.parsers.DocumentBuilderFactory factory = SafeXmlFactories.newDocumentBuilderFactory();
+      assertTrue(factory.isNamespaceAware());
+      assertTrue(factory.getFeature("http://apache.org/xml/features/disallow-doctype-decl"));
+      assertTrue(factory.getFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING));
+      assertFalse(factory.isXIncludeAware());
+      assertFalse(factory.isExpandEntityReferences());
    }
 
    private void assertStaxRefuses(String xml)

@@ -32,16 +32,38 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import javax.ws.rs.WebApplicationException;
+
 public class HierarchicalPropertyEntityProviderTest extends TestCase
 {
    public void testRequestBodyXMLParsing() throws Exception
    {
       String s = "\n<root>\n   <l1>\n\t<l2>hel\nlo</l2>\n  </l1>  \n</root>\n";
-      //System.out.println(s);
-      HierarchicalProperty hp =
-         new HierarchicalPropertyEntityProvider().readFrom(HierarchicalProperty.class, null, null, null, null,
-            new ByteArrayInputStream(s.getBytes()));
-      assertTrue(hp.getChild(0).getChild(0).getValue().equals("hel\nlo"));
+      for (String factory : new String[]{WOODSTOX, JDK})
+      {
+         assertEquals(factory, "hel\nlo", read(factory, s).getChild(0).getChild(0).getValue());
+      }
+   }
+
+   /**
+    * A text value holding an escaped character is read whole, on both StAX
+    * providers.
+    */
+   public void testTextWithAnEscapedCharacterIsReadWhole() throws Exception
+   {
+      for (String factory : new String[]{WOODSTOX, JDK})
+      {
+         assertEquals(factory, "one&two", read(factory, "<r><a>one&amp;two</a></r>").getChild(0).getValue());
+      }
+   }
+
+   /**
+    * An empty body reads as null, on both StAX providers.
+    */
+   public void testEmptyBodyIsNull() throws Exception
+   {
+      assertNull("Woodstox", read(WOODSTOX, ""));
+      assertNull("JDK", read(JDK, ""));
    }
 
    private static final String WOODSTOX = "com.ctc.wstx.stax.WstxInputFactory";
@@ -49,7 +71,7 @@ public class HierarchicalPropertyEntityProviderTest extends TestCase
    private static final String JDK = "com.sun.xml.internal.stream.XMLInputFactoryImpl";
 
    /**
-    * A body referring to an external entity is refused (null), on both StAX
+    * A body referring to an external entity is refused with a 400, on both StAX
     * providers: Woodstox wraps the parse error in a RuntimeException, the JDK's
     * filtered reader ends the event loop early.
     */
@@ -61,8 +83,8 @@ public class HierarchicalPropertyEntityProviderTest extends TestCase
          Files.writeString(file.toPath(), "file-content");
          String body = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY e SYSTEM \"" + file.toURI()
             + "\">]><r><a>&e;</a><b/></r>";
-         assertNull("Woodstox", read(WOODSTOX, body));
-         assertNull("JDK", read(JDK, body));
+         assertBadRequest(WOODSTOX, body);
+         assertBadRequest(JDK, body);
       }
       finally
       {
@@ -86,14 +108,14 @@ public class HierarchicalPropertyEntityProviderTest extends TestCase
    }
 
    /**
-    * A body whose parse error comes after the root element is refused (null),
+    * A body whose parse error comes after the root element is refused with a 400,
     * on both StAX providers.
     */
    public void testBodyWithAnErrorAfterTheRootIsRefused() throws Exception
    {
       String body = "<r><a>x</a></r><x/>";
-      assertNull("Woodstox", read(WOODSTOX, body));
-      assertNull("JDK", read(JDK, body));
+      assertBadRequest(WOODSTOX, body);
+      assertBadRequest(JDK, body);
    }
 
    /**
@@ -127,10 +149,23 @@ public class HierarchicalPropertyEntityProviderTest extends TestCase
          listener.start();
          String body = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY % p SYSTEM \"http://127.0.0.1:"
             + server.getLocalPort() + "/\">%p;]><r><a/></r>";
-         assertNull("Woodstox", read(WOODSTOX, body));
-         assertNull("JDK", read(JDK, body));
+         assertBadRequest(WOODSTOX, body);
+         assertBadRequest(JDK, body);
          Thread.sleep(300);
          assertEquals("No connection must be opened", 0, connections.get());
+      }
+   }
+
+   private void assertBadRequest(String factoryClass, String body) throws Exception
+   {
+      try
+      {
+         read(factoryClass, body);
+         fail(factoryClass + ": the body must be refused");
+      }
+      catch (WebApplicationException e)
+      {
+         assertEquals(factoryClass, 400, e.getResponse().getStatus());
       }
    }
 
