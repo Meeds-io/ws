@@ -69,7 +69,7 @@ public class JsonEntityProvider implements EntityProvider<Object>
 
    private static final int       BUFFER_SIZE;
    static {
-     String bufferSize = System.getProperty("exo.ws.json.writer.bufferSize", "1048576");
+     String bufferSize = System.getProperty("exo.ws.json.writer.bufferSize", "65536");
      BUFFER_SIZE = Integer.parseInt(bufferSize);
    }
 
@@ -198,10 +198,10 @@ public class JsonEntityProvider implements EntityProvider<Object>
                jsonValue = generator.createJsonObject(t);
             }
          }
-         // Use a buffered writer to not trigger write on HTTP connector for
-         // each written character. On a high usage of REST endpoint with
-         // multiple connected users, the NioEndpoint will be blocked (buffer
-         // size = 1MB)
+         // Merge the JSON writer's encoder chunks (8KB at most) into fewer
+         // writes on the HTTP connector. The buffer is allocated for every
+         // answer: keep it small enough (64KB by default) not to be a G1
+         // humongous allocation.
          BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(entityStream, BUFFER_SIZE);
          JsonWriterImpl jsonWriter = new JsonWriterImpl(bufferedOutputStream);
          jsonValue.writeTo(jsonWriter);
