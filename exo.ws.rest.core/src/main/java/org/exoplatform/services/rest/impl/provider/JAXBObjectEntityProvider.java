@@ -24,14 +24,17 @@ import org.exoplatform.services.rest.provider.EntityProvider;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 
 import javax.ws.rs.Consumes;
 import javax.ws.rs.Produces;
+import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.MultivaluedMap;
+import javax.ws.rs.core.Response;
 import javax.ws.rs.ext.ContextResolver;
 import javax.ws.rs.ext.Provider;
 import javax.ws.rs.ext.Providers;
@@ -39,7 +42,12 @@ import javax.xml.bind.JAXBContext;
 import javax.xml.bind.JAXBException;
 import javax.xml.bind.Marshaller;
 import javax.xml.bind.UnmarshalException;
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.parsers.SAXParserFactory;
 import javax.xml.bind.annotation.XmlRootElement;
+
+import org.xml.sax.SAXException;
+import org.xml.sax.SAXParseException;
 
 /**
  * @author <a href="mailto:andrew00x@gmail.com">Andrey Parfonov</a>
@@ -55,6 +63,8 @@ public class JAXBObjectEntityProvider implements EntityProvider<Object>
     * Logger.
     */
    private static final Log LOG = ExoLogger.getLogger("exo.ws.rest.core.JAXBObjectEntityProvider");
+
+   private static final SAXParserFactory SPF = newSAXParserFactory();
 
    /**
     * @see Providers
@@ -76,16 +86,31 @@ public class JAXBObjectEntityProvider implements EntityProvider<Object>
    public Object readFrom(Class<Object> type, Type genericType, Annotation[] annotations, MediaType mediaType,
       MultivaluedMap<String, String> httpHeaders, final InputStream entityStream) throws IOException
    {
+      PushbackInputStream body = new PushbackInputStream(entityStream);
+      int first = body.read();
+      if (first == -1)
+      {
+         return null;
+      }
+      body.unread(first);
       try
       {
          final JAXBContext jaxbctx = getJAXBContext(type, mediaType);
 
-         return jaxbctx.createUnmarshaller().unmarshal(entityStream);
+         return jaxbctx.createUnmarshaller().unmarshal(SafeXmlFactories.newSAXSource(SPF, body));
+      }
+      catch (ParserConfigurationException | SAXException e)
+      {
+         throw new IOException("Can't read from input stream " + e, e);
       }
       catch (JAXBException pae)
       {
          Throwable cause = pae.getCause();
-         if (cause instanceof UnmarshalException)
+         if (cause instanceof SAXParseException)
+         {
+            throw badRequest(cause);
+         }
+         else if (cause instanceof UnmarshalException)
          {
             // if can't read from stream (e.g. steam is empty)
             if (LOG.isDebugEnabled())
@@ -168,4 +193,25 @@ public class JAXBObjectEntityProvider implements EntityProvider<Object>
       return jaxbres.getJAXBContext(type);
    }
 
+
+   private static WebApplicationException badRequest(Throwable cause)
+   {
+      if (LOG.isDebugEnabled())
+      {
+         LOG.debug("The request body is not a readable XML document", cause);
+      }
+      return new WebApplicationException(cause, Response.Status.BAD_REQUEST);
+   }
+
+   private static SAXParserFactory newSAXParserFactory()
+   {
+      try
+      {
+         return SafeXmlFactories.newSAXParserFactory();
+      }
+      catch (ParserConfigurationException | SAXException e)
+      {
+         throw new IllegalStateException("The XML parser cannot refuse a DOCTYPE", e);
+      }
+   }
 }

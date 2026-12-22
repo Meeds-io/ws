@@ -16,31 +16,40 @@
  */
 package org.exoplatform.services.rest.impl.provider;
 
+import java.io.InputStream;
+
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.parsers.SAXParserFactory;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLResolver;
 import javax.xml.stream.XMLStreamException;
+import javax.xml.transform.sax.SAXSource;
+
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
 
 /**
  * XML parser factories for request bodies: a body comes from the client, so a
  * reference it makes to an external DTD or an external entity is never
- * resolved (XXE).
+ * resolved.
  * <p>
- * StAX: every external resource goes through a resolver that throws, which the
- * JDK's StAX and Woodstox both consult for the external DTD subset and for
- * external general and parameter entities, so the document is refused with an
- * {@link XMLStreamException} (Woodstox's filtered event reader wraps it in a
- * {@link RuntimeException}). {@link XMLConstants#ACCESS_EXTERNAL_DTD} is also
- * emptied where the implementation supports it (the JDK's; Woodstox rejects the
- * property). {@link XMLInputFactory#IS_SUPPORTING_EXTERNAL_ENTITIES} is left
- * alone: on the JDK, disabling it drops an external entity silently instead of
- * refusing the document. An internal DTD subset and its internal entities are
- * still parsed.
+ * StAX: DTDs are not supported, so a DOCTYPE is skipped without reading its
+ * external subset or its parameter entities, and an entity reference, internal
+ * or external, is refused as undeclared with an {@link XMLStreamException}
+ * (Woodstox's filtered event reader wraps it in a {@link RuntimeException}).
+ * As a second guard, should DTD support be enabled again, every external
+ * resource goes through a resolver that throws, which the JDK's StAX and
+ * Woodstox both consult for the external DTD subset and for external general
+ * and parameter entities, and {@link XMLConstants#ACCESS_EXTERNAL_DTD} is
+ * emptied where the implementation supports it (the JDK's; Woodstox rejects
+ * the property). {@link XMLInputFactory#IS_SUPPORTING_EXTERNAL_ENTITIES} is
+ * left alone: on the JDK, disabling it drops an external entity silently
+ * instead of refusing the document.
  * <p>
- * DOM: a document that declares a DOCTYPE is refused, so no DTD or entity is
- * ever read. Only the feature names Xerces and the JDK both support are set: an
+ * DOM and SAX: a document that declares a DOCTYPE is refused, so no DTD or
+ * entity is ever read. Only the feature names Xerces and the JDK both support are set: an
  * Apache Xerces on the classpath rejects the JAXP 1.5 access attributes.
  */
 public final class SafeXmlFactories
@@ -61,7 +70,7 @@ public final class SafeXmlFactories
 
    /**
     * @return a new {@link XMLInputFactory}, as the classpath provides it, that
-    *         refuses external DTDs and external entities
+    *         reads no DTD and refuses entity references
     */
    public static XMLInputFactory newXMLInputFactory()
    {
@@ -69,14 +78,15 @@ public final class SafeXmlFactories
    }
 
    /**
-    * Configures the given StAX factory to refuse external DTDs and external
-    * entities.
+    * Configures the given StAX factory to read no DTD, external or internal, and
+    * to refuse entity references.
     *
     * @param factory the factory to configure
     * @return the same factory
     */
    public static XMLInputFactory restrict(XMLInputFactory factory)
    {
+      factory.setProperty(XMLInputFactory.SUPPORT_DTD, Boolean.FALSE);
       factory.setXMLResolver(REFUSING_RESOLVER);
       if (factory.isPropertySupported(XMLConstants.ACCESS_EXTERNAL_DTD))
       {
@@ -100,5 +110,36 @@ public final class SafeXmlFactories
       factory.setXIncludeAware(false);
       factory.setExpandEntityReferences(false);
       return factory;
+   }
+
+   /**
+    * @return a new namespace-aware {@link SAXParserFactory} that refuses a
+    *         document declaring a DOCTYPE and resolves no external resource
+    * @throws ParserConfigurationException if the implementation does not
+    *           support refusing a DOCTYPE
+    * @throws SAXException if the implementation does not support refusing a
+    *           DOCTYPE
+    */
+   public static SAXParserFactory newSAXParserFactory() throws ParserConfigurationException, SAXException
+   {
+      SAXParserFactory factory = SAXParserFactory.newInstance();
+      factory.setNamespaceAware(true);
+      factory.setFeature(DISALLOW_DOCTYPE_FEATURE, true);
+      factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+      factory.setXIncludeAware(false);
+      return factory;
+   }
+
+   /**
+    * @param factory a factory from {@link #newSAXParserFactory()}
+    * @param body the request body
+    * @return a source that reads the body with a new reader of the factory
+    * @throws ParserConfigurationException if the factory cannot create a parser
+    * @throws SAXException if the factory cannot create a reader
+    */
+   public static SAXSource newSAXSource(SAXParserFactory factory, InputStream body)
+      throws ParserConfigurationException, SAXException
+   {
+      return new SAXSource(factory.newSAXParser().getXMLReader(), new InputSource(body));
    }
 }

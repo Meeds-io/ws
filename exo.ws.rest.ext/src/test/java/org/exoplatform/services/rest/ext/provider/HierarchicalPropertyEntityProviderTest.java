@@ -93,18 +93,28 @@ public class HierarchicalPropertyEntityProviderTest extends TestCase
    }
 
    /**
-    * A well-formed body, an internal entity included, is read on both StAX
-    * providers.
+    * A well-formed body is read on both StAX providers.
     */
    public void testWellFormedBodyIsReadOnBothProviders() throws Exception
    {
-      String body = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY e \"inside\">]><r><a>&e;</a></r>";
+      String body = "<?xml version=\"1.0\"?><r><a>inside</a></r>";
       for (String factory : new String[]{WOODSTOX, JDK})
       {
          HierarchicalProperty hp = read(factory, body);
          assertNotNull(factory, hp);
          assertEquals(factory, "inside", hp.getChild(0).getValue());
       }
+   }
+
+   /**
+    * A body declaring an internal entity is refused with a 400, on both StAX
+    * providers.
+    */
+   public void testBodyWithAnInternalEntityIsRefused() throws Exception
+   {
+      String body = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY e \"inside\">]><r><a>&e;</a></r>";
+      assertBadRequest(WOODSTOX, body);
+      assertBadRequest(JDK, body);
    }
 
    /**
@@ -119,8 +129,8 @@ public class HierarchicalPropertyEntityProviderTest extends TestCase
    }
 
    /**
-    * A body declaring an external parameter entity is refused and no
-    * connection is opened, on both StAX providers.
+    * A body declaring an external parameter entity is read without its DTD and
+    * no connection is opened, on both StAX providers.
     */
    public void testBodyWithAnExternalParameterEntityOpensNoConnection() throws Exception
    {
@@ -149,8 +159,11 @@ public class HierarchicalPropertyEntityProviderTest extends TestCase
          listener.start();
          String body = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY % p SYSTEM \"http://127.0.0.1:"
             + server.getLocalPort() + "/\">%p;]><r><a/></r>";
-         assertBadRequest(WOODSTOX, body);
-         assertBadRequest(JDK, body);
+         for (String factory : new String[]{WOODSTOX, JDK})
+         {
+            HierarchicalProperty hp = read(factory, body);
+            assertEquals(factory, "a", hp.getChild(0).getName().getLocalPart());
+         }
          Thread.sleep(300);
          assertEquals("No connection must be opened", 0, connections.get());
       }

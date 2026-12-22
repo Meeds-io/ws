@@ -24,11 +24,15 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.MediaType;
+import javax.xml.bind.JAXBContext;
+import javax.xml.bind.JAXBElement;
+import javax.xml.bind.annotation.XmlRootElement;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.stream.XMLEventReader;
 import javax.xml.stream.XMLInputFactory;
@@ -100,28 +104,36 @@ public class SafeXmlFactoriesTest extends TestCase
       assertStaxRefuses(xml);
    }
 
-   public void testStaxRefusesAnExternalParameterEntityAndCallsNoHost() throws Exception
+   /**
+    * DTDs are not supported: an external parameter entity is never read, and
+    * the document is read without its DTD.
+    */
+   public void testStaxIgnoresAnExternalParameterEntityAndCallsNoHost() throws Exception
    {
-      String xml = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY % p SYSTEM \"" + localUrl() + "\">%p;]><r/>";
-      assertStaxRefuses(xml);
-      assertNoConnection();
-   }
-
-   public void testStaxRefusesAnExternalDtdSubset() throws Exception
-   {
-      String xml = "<?xml version=\"1.0\"?><!DOCTYPE r SYSTEM \"" + localUrl() + "\"><r/>";
-      assertStaxRefuses(xml);
+      String xml = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY % p SYSTEM \"" + localUrl() + "\">%p;]><r>v</r>";
+      assertEquals("v", staxText(xml));
       assertNoConnection();
    }
 
    /**
-    * The resolver alone refuses: Woodstox does not support
-    * {@link javax.xml.XMLConstants#ACCESS_EXTERNAL_DTD}, so the resolver is its
-    * only guard. External access is reopened here to take that property out.
+    * DTDs are not supported: an external DTD subset is never read, and the
+    * document is read without it.
+    */
+   public void testStaxIgnoresAnExternalDtdSubsetAndCallsNoHost() throws Exception
+   {
+      String xml = "<?xml version=\"1.0\"?><!DOCTYPE r SYSTEM \"" + localUrl() + "\"><r>v</r>";
+      assertEquals("v", staxText(xml));
+      assertNoConnection();
+   }
+
+   /**
+    * The resolver alone refuses: it guards a factory whose DTD support or
+    * external access is enabled again. Both are reopened here to take them out.
     */
    public void testStaxResolverAloneRefusesAnExternalEntity() throws Exception
    {
       XMLInputFactory factory = jdkFactory();
+      factory.setProperty(XMLInputFactory.SUPPORT_DTD, Boolean.TRUE);
       factory.setProperty(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD, "all");
       String entity = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY e SYSTEM \"" + file.toURI() + "\">]><r>&e;</r>";
       assertStaxRefuses(factory, entity);
@@ -130,20 +142,15 @@ public class SafeXmlFactoriesTest extends TestCase
       assertNoConnection();
    }
 
-   public void testStaxStillParsesAnInternalEntity() throws Exception
+   public void testStaxRefusesAnInternalEntity() throws Exception
    {
       String xml = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY e \"inside\">]><r>&e;</r>";
-      XMLEventReader reader = jdkFactory().createXMLEventReader(stream(xml));
-      StringBuilder text = new StringBuilder();
-      while (reader.hasNext())
-      {
-         XMLEvent event = reader.nextEvent();
-         if (event.isCharacters())
-         {
-            text.append(event.asCharacters().getData());
-         }
-      }
-      assertEquals("inside", text.toString());
+      assertStaxRefuses(xml);
+   }
+
+   public void testStaxStillParsesADocumentWithoutDoctype() throws Exception
+   {
+      assertEquals("one&two", staxText("<r>one&amp;two</r>"));
    }
 
    public void testDomRefusesAnyDoctype() throws Exception
@@ -205,10 +212,66 @@ public class SafeXmlFactoriesTest extends TestCase
          null, stream("")));
    }
 
+   public void testJaxbObjectEntityProviderReadsABody() throws Exception
+   {
+      Item item = (Item)readObject("<item><value>v</value></item>");
+      assertEquals("v", item.value);
+   }
+
+   public void testJaxbObjectEntityProviderAnswersBadRequestToADoctype() throws Exception
+   {
+      assertBadRequest(() -> readObject(entityBody()));
+      String parameter = "<?xml version=\"1.0\"?><!DOCTYPE item [<!ENTITY % p SYSTEM \"" + localUrl()
+         + "\">%p;]><item/>";
+      assertBadRequest(() -> readObject(parameter));
+      assertNoConnection();
+   }
+
+   public void testJaxbObjectEntityProviderAnswersBadRequestToAMalformedBody() throws Exception
+   {
+      assertBadRequest(() -> readObject("<item><value>v</item>"));
+   }
+
+   public void testJaxbObjectEntityProviderReadsAnEmptyBodyAsNull() throws Exception
+   {
+      assertNull(readObject(""));
+   }
+
+   public void testJaxbElementEntityProviderReadsABody() throws Exception
+   {
+      JAXBElement<?> element = readElement("<item><value>v</value></item>");
+      assertEquals("v", ((Item)element.getValue()).value);
+   }
+
+   public void testJaxbElementEntityProviderAnswersBadRequestToADoctype() throws Exception
+   {
+      assertBadRequest(() -> readElement(entityBody()));
+   }
+
+   public void testJaxbElementEntityProviderAnswersBadRequestToAMalformedBody() throws Exception
+   {
+      assertBadRequest(() -> readElement("<item><value>v</item>"));
+   }
+
+   public void testJaxbElementEntityProviderReadsAnEmptyBodyAsNull() throws Exception
+   {
+      assertNull(readElement(""));
+   }
+
+   public void testSaxFactorySettings() throws Exception
+   {
+      javax.xml.parsers.SAXParserFactory factory = SafeXmlFactories.newSAXParserFactory();
+      assertTrue(factory.isNamespaceAware());
+      assertTrue(factory.getFeature("http://apache.org/xml/features/disallow-doctype-decl"));
+      assertTrue(factory.getFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING));
+      assertFalse(factory.isXIncludeAware());
+   }
+
    public void testStaxFactorySettings() throws Exception
    {
       XMLInputFactory factory = jdkFactory();
       assertSame(SafeXmlFactories.REFUSING_RESOLVER, factory.getXMLResolver());
+      assertEquals(Boolean.FALSE, factory.getProperty(XMLInputFactory.SUPPORT_DTD));
       assertEquals("", factory.getProperty(javax.xml.XMLConstants.ACCESS_EXTERNAL_DTD));
    }
 
@@ -249,6 +312,21 @@ public class SafeXmlFactoriesTest extends TestCase
       }
    }
 
+   private String staxText(String xml) throws XMLStreamException
+   {
+      XMLEventReader reader = jdkFactory().createXMLEventReader(stream(xml));
+      StringBuilder text = new StringBuilder();
+      while (reader.hasNext())
+      {
+         XMLEvent event = reader.nextEvent();
+         if (event.isCharacters())
+         {
+            text.append(event.asCharacters().getData());
+         }
+      }
+      return text.toString();
+   }
+
    private void assertNoConnection() throws InterruptedException
    {
       Thread.sleep(300);
@@ -268,5 +346,73 @@ public class SafeXmlFactoriesTest extends TestCase
    private static InputStream stream(String xml)
    {
       return new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
+   }
+
+   /**
+    * A bound type for the JAXB readers.
+    */
+   @XmlRootElement(name = "item")
+   public static class Item
+   {
+      public String value;
+   }
+
+   /**
+    * A field whose generic type is the one the JAXB element reader expects.
+    */
+   JAXBElement<Item> elementType;
+
+   private interface Read
+   {
+      Object run() throws Exception;
+   }
+
+   private String entityBody()
+   {
+      return "<?xml version=\"1.0\"?><!DOCTYPE item [<!ENTITY e SYSTEM \"" + file.toURI()
+         + "\">]><item><value>&e;</value></item>";
+   }
+
+   private static void assertBadRequest(Read read) throws Exception
+   {
+      try
+      {
+         fail("The body must be refused, it was read as: " + read.run());
+      }
+      catch (WebApplicationException e)
+      {
+         assertEquals(400, e.getResponse().getStatus());
+      }
+   }
+
+   private static Object readObject(String xml) throws Exception
+   {
+      JAXBObjectEntityProvider provider = new JAXBObjectEntityProvider()
+      {
+         @Override
+         protected JAXBContext getJAXBContext(Class<?> type, MediaType mediaType) throws javax.xml.bind.JAXBException
+         {
+            return JAXBContext.newInstance(type);
+         }
+      };
+      @SuppressWarnings({"unchecked", "rawtypes"})
+      Class<Object> type = (Class)Item.class;
+      return provider.readFrom(type, Item.class, null, MediaType.APPLICATION_XML_TYPE, null, stream(xml));
+   }
+
+   private JAXBElement<?> readElement(String xml) throws Exception
+   {
+      JAXBElementEntityProvider provider = new JAXBElementEntityProvider()
+      {
+         @Override
+         protected JAXBContext getJAXBContext(Class<?> type, MediaType mediaType) throws javax.xml.bind.JAXBException
+         {
+            return JAXBContext.newInstance(type);
+         }
+      };
+      Type genericType = SafeXmlFactoriesTest.class.getDeclaredField("elementType").getGenericType();
+      @SuppressWarnings({"unchecked", "rawtypes"})
+      Class<JAXBElement<?>> type = (Class)JAXBElement.class;
+      return provider.readFrom(type, genericType, null, MediaType.APPLICATION_XML_TYPE, null, stream(xml));
    }
 }
