@@ -16,7 +16,9 @@
  */
 package org.exoplatform.services.rest.impl.provider;
 
+import java.io.CharConversionException;
 import java.io.InputStream;
+import java.io.UnsupportedEncodingException;
 
 import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.MediaType;
@@ -34,6 +36,7 @@ import org.exoplatform.services.log.ExoLogger;
 import org.exoplatform.services.log.Log;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
+import org.xml.sax.SAXParseException;
 
 /**
  * XML parser factories for request bodies: a body comes from the client, so a
@@ -170,5 +173,17 @@ public final class SafeXmlFactories
          .entity(UNREADABLE_BODY)
          .type(MediaType.TEXT_PLAIN)
          .build());
+   }
+
+   /**
+    * @param cause the cause of the failure to read a body, may be null
+    * @return true when the body itself is the reason: not well formed, bytes or
+    *         an encoding name that cannot be decoded, or, with no cause, an
+    *         element JAXB does not expect
+    */
+   public static boolean isUnreadableBody(Throwable cause)
+   {
+      return cause == null || cause instanceof SAXParseException || cause instanceof CharConversionException
+         || cause instanceof UnsupportedEncodingException;
    }
 }

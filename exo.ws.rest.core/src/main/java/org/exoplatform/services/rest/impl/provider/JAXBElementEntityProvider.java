@@ -96,14 +96,14 @@ public class JAXBElementEntityProvider implements EntityProvider<JAXBElement<?>>
       {
          throw new IOException("Can't read from input stream " + e, e);
       }
-      catch (UnmarshalException e)
-      {
-         throw SafeXmlFactories.badRequest(e);
-      }
       catch (JAXBException pae)
       {
          Throwable cause = pae.getCause();
-         if (cause instanceof JAXBException)
+         if (pae instanceof UnmarshalException && SafeXmlFactories.isUnreadableBody(cause))
+         {
+            throw SafeXmlFactories.badRequest(pae);
+         }
+         else if (cause instanceof JAXBException)
          {
             throw new IOException("Can't read from input stream " + cause, cause);
          }

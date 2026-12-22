@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PushbackInputStream;
+import java.io.UnsupportedEncodingException;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 import java.security.PrivilegedActionException;
@@ -87,6 +88,10 @@ public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
          Document d = DBF.newDocumentBuilder().parse(body);
 
          return new DOMSource(d);
+      }
+      catch (UnsupportedEncodingException e)
+      {
+         throw SafeXmlFactories.badRequest(e);
       }
       catch (ParserConfigurationException e)
       {

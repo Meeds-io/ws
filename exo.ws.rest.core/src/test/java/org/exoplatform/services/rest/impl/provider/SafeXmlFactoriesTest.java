@@ -206,6 +206,12 @@ public class SafeXmlFactoriesTest extends TestCase
       }
    }
 
+   public void testDomSourceEntityProviderAnswersBadRequestToAnUnknownEncodingName() throws Exception
+   {
+      assertBadRequest(() -> new DOMSourceEntityProvider().readFrom(DOMSource.class, null, null,
+         MediaType.APPLICATION_XML_TYPE, null, stream("<?xml version=\"1.0\" encoding=\"no-such-encoding\"?><r/>")));
+   }
+
    public void testDomSourceEntityProviderReadsAnEmptyBodyAsNull() throws Exception
    {
       assertNull(new DOMSourceEntityProvider().readFrom(DOMSource.class, null, null, MediaType.APPLICATION_XML_TYPE,
@@ -242,6 +248,16 @@ public class SafeXmlFactoriesTest extends TestCase
       assertBadRequest(() -> readObject("<other><value>v</value></other>"));
    }
 
+   public void testJaxbObjectEntityProviderAnswersBadRequestToAnUnknownEncodingName() throws Exception
+   {
+      assertBadRequest(() -> readObject("<?xml version=\"1.0\" encoding=\"no-such-encoding\"?><item/>"));
+   }
+
+   public void testJaxbObjectEntityProviderPassesOnAFaultOfTheBoundType() throws Exception
+   {
+      assertNotBadRequest(() -> readObject(Faulty.class, "<faulty/>"));
+   }
+
    public void testJaxbObjectEntityProviderReadsAnEmptyBodyAsNull() throws Exception
    {
       assertNull(readObject(""));
@@ -266,6 +282,11 @@ public class SafeXmlFactoriesTest extends TestCase
    public void testJaxbElementEntityProviderAnswersBadRequestToBytesInvalidInTheEncoding() throws Exception
    {
       assertBadRequest(() -> readElement(invalidBytes()));
+   }
+
+   public void testJaxbElementEntityProviderPassesOnAFaultOfTheBoundType() throws Exception
+   {
+      assertNotBadRequest(() -> readElement("faultyElementType", "<faulty/>"));
    }
 
    public void testJaxbElementEntityProviderReadsAnEmptyBodyAsNull() throws Exception
@@ -381,9 +402,26 @@ public class SafeXmlFactoriesTest extends TestCase
    }
 
    /**
+    * A bound type whose construction fails, as a fault of the server.
+    */
+   @XmlRootElement(name = "faulty")
+   public static class Faulty
+   {
+      public Faulty()
+      {
+         throw new IllegalStateException("construction fault");
+      }
+   }
+
+   /**
     * A field whose generic type is the one the JAXB element reader expects.
     */
    JAXBElement<Item> elementType;
+
+   /**
+    * The same, for the faulty bound type.
+    */
+   JAXBElement<Faulty> faultyElementType;
 
    private interface Read
    {
@@ -400,6 +438,22 @@ public class SafeXmlFactoriesTest extends TestCase
       body[head.length + 1] = (byte)0x28;
       System.arraycopy(tail, 0, body, head.length + 2, tail.length);
       return body;
+   }
+
+   private static void assertNotBadRequest(Read read)
+   {
+      try
+      {
+         fail("The read must fail, it gave: " + read.run());
+      }
+      catch (WebApplicationException e)
+      {
+         fail("A fault of the bound type is not a bad request: " + e.getResponse().getStatus());
+      }
+      catch (Exception e)
+      {
+         // passed on to the existing chain, as expected
+      }
    }
 
    private String entityBody()
@@ -427,6 +481,16 @@ public class SafeXmlFactoriesTest extends TestCase
 
    private static Object readObject(byte[] xml) throws Exception
    {
+      return readObject(Item.class, xml);
+   }
+
+   private static Object readObject(Class<?> bound, String xml) throws Exception
+   {
+      return readObject(bound, xml.getBytes(StandardCharsets.UTF_8));
+   }
+
+   private static Object readObject(Class<?> bound, byte[] xml) throws Exception
+   {
       JAXBObjectEntityProvider provider = new JAXBObjectEntityProvider()
       {
          @Override
@@ -436,8 +500,8 @@ public class SafeXmlFactoriesTest extends TestCase
          }
       };
       @SuppressWarnings({"unchecked", "rawtypes"})
-      Class<Object> type = (Class)Item.class;
-      return provider.readFrom(type, Item.class, null, MediaType.APPLICATION_XML_TYPE, null,
+      Class<Object> type = (Class)bound;
+      return provider.readFrom(type, bound, null, MediaType.APPLICATION_XML_TYPE, null,
          new ByteArrayInputStream(xml));
    }
 
@@ -448,6 +512,16 @@ public class SafeXmlFactoriesTest extends TestCase
 
    private JAXBElement<?> readElement(byte[] xml) throws Exception
    {
+      return readElement("elementType", xml);
+   }
+
+   private JAXBElement<?> readElement(String field, String xml) throws Exception
+   {
+      return readElement(field, xml.getBytes(StandardCharsets.UTF_8));
+   }
+
+   private JAXBElement<?> readElement(String field, byte[] xml) throws Exception
+   {
       JAXBElementEntityProvider provider = new JAXBElementEntityProvider()
       {
          @Override
@@ -456,7 +530,7 @@ public class SafeXmlFactoriesTest extends TestCase
             return JAXBContext.newInstance(type);
          }
       };
-      Type genericType = SafeXmlFactoriesTest.class.getDeclaredField("elementType").getGenericType();
+      Type genericType = SafeXmlFactoriesTest.class.getDeclaredField(field).getGenericType();
       @SuppressWarnings({"unchecked", "rawtypes"})
       Class<JAXBElement<?>> type = (Class)JAXBElement.class;
       return provider.readFrom(type, genericType, null, MediaType.APPLICATION_XML_TYPE, null,
