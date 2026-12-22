@@ -39,6 +39,7 @@ import javax.xml.stream.EventFilter;
 import javax.xml.stream.FactoryConfigurationError;
 import javax.xml.stream.XMLEventReader;
 import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.events.Characters;
 import javax.xml.stream.events.StartElement;
@@ -117,7 +118,7 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
                   String chars = event.asCharacters().getData();
                   curProperty.getLast().setValue(chars);
                   break;
-               case XMLEvent.END_DOCUMENT :
+               case XMLStreamConstants.END_DOCUMENT :
                   endDocument = true;
                   break;
                default :

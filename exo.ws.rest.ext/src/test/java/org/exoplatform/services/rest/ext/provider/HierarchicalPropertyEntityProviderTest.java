@@ -24,6 +24,7 @@ import org.exoplatform.services.rest.ext.provider.HierarchicalPropertyEntityProv
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -138,23 +139,30 @@ public class HierarchicalPropertyEntityProviderTest extends TestCase
     * {@link javax.xml.stream.XMLInputFactory#newInstance()} takes from the
     * system property.
     */
-   private HierarchicalProperty read(String factoryClass, String body) throws IOException
+   private HierarchicalProperty read(String factoryClass, String body) throws Exception
+   {
+      try (AutoCloseable restore = useFactory(factoryClass);
+            InputStream stream = new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)))
+      {
+         assertEquals(factoryClass, javax.xml.stream.XMLInputFactory.newInstance().getClass().getName());
+         return new HierarchicalPropertyEntityProvider().readFrom(HierarchicalProperty.class, null, null, null, null,
+            stream);
+      }
+   }
+
+   /**
+    * Sets the StAX provider system property, restored on close.
+    */
+   private static AutoCloseable useFactory(String factoryClass)
    {
       String property = javax.xml.stream.XMLInputFactory.class.getName();
       String previous = System.getProperty(property);
       System.setProperty(property, factoryClass);
-      try
-      {
-         assertEquals(factoryClass, javax.xml.stream.XMLInputFactory.newInstance().getClass().getName());
-         return new HierarchicalPropertyEntityProvider().readFrom(HierarchicalProperty.class, null, null, null, null,
-            new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
-      }
-      finally
-      {
+      return () -> {
          if (previous == null)
             System.clearProperty(property);
          else
             System.setProperty(property, previous);
-      }
+      };
    }
 }
