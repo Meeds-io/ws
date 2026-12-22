@@ -30,7 +30,7 @@ import javax.ws.rs.Produces;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.MultivaluedMap;
 import javax.ws.rs.ext.Provider;
-import javax.xml.parsers.DocumentBuilder;
+import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.transform.TransformerConfigurationException;
 import javax.xml.transform.TransformerException;
@@ -62,10 +62,10 @@ public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
     */
    private static final Log LOG = ExoLogger.getLogger("exo.ws.rest.core.DOMSourceEntityProvider");
 
-   private static DocumentBuilder          DB;
+   private static DocumentBuilderFactory   DBF;
    static {
        try {
-         DB = SafeXmlFactories.newDocumentBuilderFactory().newDocumentBuilder();
+         DBF = SafeXmlFactories.newDocumentBuilderFactory();
        } catch (ParserConfigurationException pExp) {
          LOG.error("Error while getting DocumentBuilderFactory", pExp);
        }
@@ -89,9 +89,14 @@ public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
    {
       try
       {
-         Document d = DB.parse(entityStream);
+         // A DocumentBuilder is not thread-safe: one per request
+         Document d = DBF.newDocumentBuilder().parse(entityStream);
 
          return new DOMSource(d);
+      }
+      catch (ParserConfigurationException e)
+      {
+         throw new IOException("Can't read from input stream " + e, e);
       }
       catch (SAXException pae)
       {
