@@ -19,6 +19,7 @@ package org.exoplatform.services.rest.ext.provider;
 import org.exoplatform.common.util.HierarchicalProperty;
 import org.exoplatform.services.log.ExoLogger;
 import org.exoplatform.services.log.Log;
+import org.exoplatform.services.rest.impl.provider.SafeXmlFactories;
 import org.exoplatform.services.rest.provider.EntityProvider;
 import org.w3c.dom.Document;
 
@@ -80,10 +81,11 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
    {
       HierarchicalProperty rootProperty = null;
       LinkedList<HierarchicalProperty> curProperty = new LinkedList<HierarchicalProperty>();
+      boolean endDocument = false;
 
       try
       {
-         XMLInputFactory factory = XMLInputFactory.newInstance();
+         XMLInputFactory factory = SafeXmlFactories.newXMLInputFactory();
          XMLEventReader reader = factory.createXMLEventReader(entityStream);
          XMLEventReader fReader = factory.createFilteredReader(reader, new EventFilter()
          {
@@ -115,12 +117,16 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
                   String chars = event.asCharacters().getData();
                   curProperty.getLast().setValue(chars);
                   break;
+               case XMLEvent.END_DOCUMENT :
+                  endDocument = true;
+                  break;
                default :
                   break;
             }
          }
 
-         return rootProperty;
+         // The JDK's filtered reader ends the loop on a parse error before the end of the document
+         return endDocument ? rootProperty : null;
       }
       catch (FactoryConfigurationError e)
       {
@@ -139,6 +145,13 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
          {
             if (LOG.isDebugEnabled())
                LOG.error(re.getMessage(), re);
+            return null;
+         }
+         else if (re.getCause() instanceof XMLStreamException)
+         {
+            // Woodstox's filtered reader wraps a parse error, such as a refused external entity
+            if (LOG.isDebugEnabled())
+               LOG.debug("An XMLStreamException occurs", re.getCause());
             return null;
          }
          else

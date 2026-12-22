@@ -22,6 +22,14 @@ import org.exoplatform.common.util.HierarchicalProperty;
 import org.exoplatform.services.rest.ext.provider.HierarchicalPropertyEntityProvider;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class HierarchicalPropertyEntityProviderTest extends TestCase
 {
@@ -33,5 +41,120 @@ public class HierarchicalPropertyEntityProviderTest extends TestCase
          new HierarchicalPropertyEntityProvider().readFrom(HierarchicalProperty.class, null, null, null, null,
             new ByteArrayInputStream(s.getBytes()));
       assertTrue(hp.getChild(0).getChild(0).getValue().equals("hel\nlo"));
+   }
+
+   private static final String WOODSTOX = "com.ctc.wstx.stax.WstxInputFactory";
+
+   private static final String JDK = "com.sun.xml.internal.stream.XMLInputFactoryImpl";
+
+   /**
+    * A body referring to an external entity is refused (null), on both StAX
+    * providers: Woodstox wraps the parse error in a RuntimeException, the JDK's
+    * filtered reader ends the event loop early.
+    */
+   public void testBodyWithAnExternalEntityIsRefused() throws Exception
+   {
+      File file = File.createTempFile("entity", ".txt");
+      try
+      {
+         Files.writeString(file.toPath(), "file-content");
+         String body = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY e SYSTEM \"" + file.toURI()
+            + "\">]><r><a>&e;</a><b/></r>";
+         assertNull("Woodstox", read(WOODSTOX, body));
+         assertNull("JDK", read(JDK, body));
+      }
+      finally
+      {
+         Files.deleteIfExists(file.toPath());
+      }
+   }
+
+   /**
+    * A well-formed body, an internal entity included, is read on both StAX
+    * providers.
+    */
+   public void testWellFormedBodyIsReadOnBothProviders() throws Exception
+   {
+      String body = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY e \"inside\">]><r><a>&e;</a></r>";
+      for (String factory : new String[]{WOODSTOX, JDK})
+      {
+         HierarchicalProperty hp = read(factory, body);
+         assertNotNull(factory, hp);
+         assertEquals(factory, "inside", hp.getChild(0).getValue());
+      }
+   }
+
+   /**
+    * A body whose parse error comes after the root element is refused (null),
+    * on both StAX providers.
+    */
+   public void testBodyWithAnErrorAfterTheRootIsRefused() throws Exception
+   {
+      String body = "<r><a>x</a></r><x/>";
+      assertNull("Woodstox", read(WOODSTOX, body));
+      assertNull("JDK", read(JDK, body));
+   }
+
+   /**
+    * A body declaring an external parameter entity is refused and no
+    * connection is opened, on both StAX providers.
+    */
+   public void testBodyWithAnExternalParameterEntityOpensNoConnection() throws Exception
+   {
+      AtomicInteger connections = new AtomicInteger();
+      try (ServerSocket server = new ServerSocket(0))
+      {
+         server.setSoTimeout(200);
+         Thread listener = new Thread(() -> {
+            while (!server.isClosed())
+            {
+               try (Socket socket = server.accept())
+               {
+                  connections.incrementAndGet();
+               }
+               catch (SocketTimeoutException e)
+               {
+                  // keep listening until the server socket is closed
+               }
+               catch (IOException e)
+               {
+                  return;
+               }
+            }
+         });
+         listener.setDaemon(true);
+         listener.start();
+         String body = "<?xml version=\"1.0\"?><!DOCTYPE r [<!ENTITY % p SYSTEM \"http://127.0.0.1:"
+            + server.getLocalPort() + "/\">%p;]><r><a/></r>";
+         assertNull("Woodstox", read(WOODSTOX, body));
+         assertNull("JDK", read(JDK, body));
+         Thread.sleep(300);
+         assertEquals("No connection must be opened", 0, connections.get());
+      }
+   }
+
+   /**
+    * Reads the body with the given StAX provider, which
+    * {@link javax.xml.stream.XMLInputFactory#newInstance()} takes from the
+    * system property.
+    */
+   private HierarchicalProperty read(String factoryClass, String body) throws IOException
+   {
+      String property = javax.xml.stream.XMLInputFactory.class.getName();
+      String previous = System.getProperty(property);
+      System.setProperty(property, factoryClass);
+      try
+      {
+         assertEquals(factoryClass, javax.xml.stream.XMLInputFactory.newInstance().getClass().getName());
+         return new HierarchicalPropertyEntityProvider().readFrom(HierarchicalProperty.class, null, null, null, null,
+            new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
+      }
+      finally
+      {
+         if (previous == null)
+            System.clearProperty(property);
+         else
+            System.setProperty(property, previous);
+      }
    }
 }

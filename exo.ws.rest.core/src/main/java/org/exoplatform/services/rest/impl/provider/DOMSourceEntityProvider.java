@@ -31,7 +31,6 @@ import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.MultivaluedMap;
 import javax.ws.rs.ext.Provider;
 import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.transform.TransformerConfigurationException;
 import javax.xml.transform.TransformerException;
@@ -66,9 +65,7 @@ public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
    private static DocumentBuilder          DB;
    static {
        try {
-         DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-         dbf.setNamespaceAware(true);
-         DB = dbf.newDocumentBuilder();
+         DB = SafeXmlFactories.newDocumentBuilderFactory().newDocumentBuilder();
        } catch (ParserConfigurationException pExp) {
          LOG.error("Error while getting DocumentBuilderFactory", pExp);
        }
