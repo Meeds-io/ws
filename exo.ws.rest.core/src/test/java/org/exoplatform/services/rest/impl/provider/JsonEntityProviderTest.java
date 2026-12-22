@@ -21,6 +21,9 @@ import org.exoplatform.services.rest.impl.MultivaluedMapImpl;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import javax.ws.rs.core.HttpHeaders;
 import javax.ws.rs.core.MediaType;
@@ -73,6 +76,35 @@ public class JsonEntityProviderTest extends BaseTest
       bean.setName("andrew");
       bean.setPassword("test");
       writer.writeTo(bean, Bean.class, Bean.class, null, mediaType, null, new ByteArrayOutputStream());
+   }
+
+   @SuppressWarnings("unchecked")
+   public void testWriteIsBuffered() throws Exception
+   {
+      MessageBodyWriter writer = providers.getMessageBodyWriter(Bean.class, null, null, mediaType);
+      Bean bean = new Bean();
+      bean.setName(String.join("", Collections.nCopies(300000, "a")));
+      final List<Integer> writes = new ArrayList<Integer>();
+      ByteArrayOutputStream out = new ByteArrayOutputStream()
+      {
+         @Override
+         public synchronized void write(int b)
+         {
+            writes.add(1);
+            super.write(b);
+         }
+
+         @Override
+         public synchronized void write(byte[] b, int off, int len)
+         {
+            writes.add(len);
+            super.write(b, off, len);
+         }
+      };
+      writer.writeTo(bean, Bean.class, Bean.class, null, mediaType, null, out);
+      assertTrue(out.size() > 300000);
+      assertTrue("Largest write: " + Collections.max(writes), Collections.max(writes) <= 65536);
+      assertTrue("Number of writes: " + writes.size(), writes.size() <= 2 * out.size() / 65536 + 1);
    }
 
    //
