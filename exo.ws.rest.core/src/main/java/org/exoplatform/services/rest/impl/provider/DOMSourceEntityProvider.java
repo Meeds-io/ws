@@ -19,6 +19,8 @@ package org.exoplatform.services.rest.impl.provider;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
+import java.io.UnsupportedEncodingException;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 import java.security.PrivilegedActionException;
@@ -30,7 +32,6 @@ import javax.ws.rs.Produces;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.MultivaluedMap;
 import javax.ws.rs.ext.Provider;
-import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.transform.TransformerConfigurationException;
@@ -44,8 +45,6 @@ import org.w3c.dom.Document;
 import org.xml.sax.SAXException;
 import org.xml.sax.SAXParseException;
 
-import org.exoplatform.services.log.ExoLogger;
-import org.exoplatform.services.log.Log;
 import org.exoplatform.services.rest.provider.EntityProvider;
 
 /**
@@ -58,21 +57,7 @@ import org.exoplatform.services.rest.provider.EntityProvider;
 public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
 {
 
-   /**
-    * Logger.
-    */
-   private static final Log LOG = ExoLogger.getLogger("exo.ws.rest.core.DOMSourceEntityProvider");
-
-   private static DocumentBuilder          DB;
-   static {
-       try {
-         DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
-         dbf.setNamespaceAware(true);
-         DB = dbf.newDocumentBuilder();
-       } catch (ParserConfigurationException pExp) {
-         LOG.error("Error while getting DocumentBuilderFactory", pExp);
-       }
-   }
+   private static final DocumentBuilderFactory DBF = newDocumentBuilderFactory();
 
    private ThreadLocal<TransformerFactory> trf = new ThreadLocal<TransformerFactory>();
 
@@ -90,23 +75,38 @@ public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
    public DOMSource readFrom(Class<DOMSource> type, Type genericType, Annotation[] annotations, MediaType mediaType,
       MultivaluedMap<String, String> httpHeaders, final InputStream entityStream) throws IOException
    {
+      PushbackInputStream body = new PushbackInputStream(entityStream);
+      int first = body.read();
+      if (first == -1)
+      {
+         return null;
+      }
+      body.unread(first);
       try
       {
-         Document d = DB.parse(entityStream);
+         // A DocumentBuilder is not thread-safe: one per request
+         Document d = DBF.newDocumentBuilder().parse(body);
 
          return new DOMSource(d);
+      }
+      catch (UnsupportedEncodingException e)
+      {
+         throw SafeXmlFactories.badRequest(e);
+      }
+      catch (ParserConfigurationException e)
+      {
+         throw new IOException("Can't read from input stream " + e, e);
+      }
+      catch (SAXParseException e)
+      {
+         throw SafeXmlFactories.badRequest(e);
       }
       catch (SAXException pae)
       {
          Throwable cause = pae.getCause();
          if (cause instanceof SAXParseException)
          {
-            // if can't read from stream (e.g. steam is empty)
-            if (LOG.isDebugEnabled())
-            {
-               LOG.debug(cause.getLocalizedMessage(), cause);
-            }
-            return null;
+            throw SafeXmlFactories.badRequest(cause);
          }
          else if (cause instanceof SAXException)
          {
@@ -128,6 +128,17 @@ public class DOMSourceEntityProvider implements EntityProvider<DOMSource>
          {
             throw new RuntimeException(cause);
          }
+      }
+   }
+   private static DocumentBuilderFactory newDocumentBuilderFactory()
+   {
+      try
+      {
+         return SafeXmlFactories.newDocumentBuilderFactory();
+      }
+      catch (ParserConfigurationException e)
+      {
+         throw new IllegalStateException("The XML parser cannot refuse a DOCTYPE", e);
       }
    }
 
