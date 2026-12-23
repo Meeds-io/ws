@@ -17,13 +17,13 @@
 package org.exoplatform.services.rest.ext.provider;
 
 import org.exoplatform.common.util.HierarchicalProperty;
-import org.exoplatform.services.log.ExoLogger;
-import org.exoplatform.services.log.Log;
+import org.exoplatform.services.rest.impl.provider.SafeXmlFactories;
 import org.exoplatform.services.rest.provider.EntityProvider;
 import org.w3c.dom.Document;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PushbackInputStream;
 import java.io.OutputStream;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
@@ -38,6 +38,7 @@ import javax.xml.stream.EventFilter;
 import javax.xml.stream.FactoryConfigurationError;
 import javax.xml.stream.XMLEventReader;
 import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.events.Characters;
 import javax.xml.stream.events.StartElement;
@@ -59,11 +60,6 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
 {
 
    /**
-    * Logger.
-    */
-   private static final Log LOG = ExoLogger.getLogger("exo.ws.rest.ext.HierarchicalPropertyEntityProvider");
-
-   /**
     * {@inheritDoc}
     */
    public boolean isReadable(Class<?> type, Type genericType, Annotation[] annotations, MediaType mediaType)
@@ -78,13 +74,24 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
       MediaType mediaType, MultivaluedMap<String, String> httpHeaders, InputStream entityStream) throws IOException,
       WebApplicationException
    {
+      PushbackInputStream body = new PushbackInputStream(entityStream);
+      int first = body.read();
+      if (first == -1)
+      {
+         return null;
+      }
+      body.unread(first);
+
       HierarchicalProperty rootProperty = null;
       LinkedList<HierarchicalProperty> curProperty = new LinkedList<HierarchicalProperty>();
+      boolean endDocument = false;
 
       try
       {
-         XMLInputFactory factory = XMLInputFactory.newInstance();
-         XMLEventReader reader = factory.createXMLEventReader(entityStream);
+         XMLInputFactory factory = SafeXmlFactories.newXMLInputFactory();
+         // One CHARACTERS event per text node, an escaped character included
+         factory.setProperty(XMLInputFactory.IS_COALESCING, Boolean.TRUE);
+         XMLEventReader reader = factory.createXMLEventReader(body);
          XMLEventReader fReader = factory.createFilteredReader(reader, new EventFilter()
          {
 
@@ -115,11 +122,19 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
                   String chars = event.asCharacters().getData();
                   curProperty.getLast().setValue(chars);
                   break;
+               case XMLStreamConstants.END_DOCUMENT :
+                  endDocument = true;
+                  break;
                default :
                   break;
             }
          }
 
+         // The JDK's filtered reader ends the loop on a parse error before the end of the document
+         if (!endDocument)
+         {
+            throw SafeXmlFactories.badRequest(null);
+         }
          return rootProperty;
       }
       catch (FactoryConfigurationError e)
@@ -128,26 +143,18 @@ public class HierarchicalPropertyEntityProvider implements EntityProvider<Hierar
       }
       catch (XMLStreamException e)
       {
-         if (LOG.isDebugEnabled())
-            LOG.debug("An XMLStreamException occurs", e);
-         return null;
+         throw SafeXmlFactories.badRequest(e);
       }
       catch (RuntimeException re)
       {
-         String reName = re.getClass().getName();
-         if (reName.equals("com.ctc.wstx.exc.WstxLazyException"))
+         // Woodstox's filtered reader wraps a parse error, such as a refused external entity
+         if (re.getCause() instanceof XMLStreamException)
          {
-            if (LOG.isDebugEnabled())
-               LOG.error(re.getMessage(), re);
-            return null;
+            throw SafeXmlFactories.badRequest(re.getCause());
          }
-         else
-         {
-            throw re;
-         }
+         throw re;
       }
    }
-
    /**
     * {@inheritDoc}
     */

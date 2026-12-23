@@ -34,6 +34,7 @@ Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 	<properties>
 		<exo.test.coverage.ratio>0.11</exo.test.coverage.ratio>
+		<com.fasterxml.woodstox.version>7.1.1</com.fasterxml.woodstox.version>
 	</properties>
 
 	<dependencies>
@@ -62,6 +63,12 @@ Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 		<dependency>
 			<groupId>junit</groupId>
 			<artifactId>junit</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>com.fasterxml.woodstox</groupId>
+			<artifactId>woodstox-core</artifactId>
+			<version>${com.fasterxml.woodstox.version}</version>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>

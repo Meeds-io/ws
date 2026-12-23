@@ -38,6 +38,10 @@ import javax.xml.transform.sax.SAXSource;
 import javax.xml.transform.stream.StreamResult;
 
 /**
+ * Reads the request body as a source and parses nothing: the resource that
+ * parses it must restrict its parser, as {@link SafeXmlFactories} does, since
+ * the body comes from the client.
+ *
  * @author <a href="mailto:andrew00x@gmail.com">Andrey Parfonov</a>
  * @version $Id: $
  */
